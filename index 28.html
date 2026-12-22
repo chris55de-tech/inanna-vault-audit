@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>INANNA • 11 cbW Powerhouse Audit & Quarantine Scanner</title>
+<style>
+  body{margin:0;font-family:-apple-system,sans-serif;background:#0b0e14;color:#f3f4f6;padding:14px;padding-bottom:40px}
+  .card{background:#151a24;border:1px solid #262f40;border-radius:12px;padding:14px;margin-bottom:12px}
+  h1{font-size:18px;margin:0 0 4px;color:#fbbf24} .sub{font-size:12px;color:#9ca3af;margin-bottom:10px}
+  select,input,button{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #374151;font-size:13px;margin-top:8px}
+  select,input{background:#0b0e14;color:#fff} button{background:#fbbf24;color:#0b0e14;font-weight:700;border:none;cursor:pointer}
+  button.sec{background:#1f2937;color:#fbbf24;border:1px solid #374151}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #262f40;font-size:13px;gap:8px}
+  .badge{font-size:11px;padding:2px 7px;border-radius:6px;background:#1f2937;color:#34d399;white-space:nowrap}
+  .warn{background:#3b1d1d;color:#f87171}
+  .gold{background:#3b2f10;color:#fbbf24}
+  .flex{display:flex;gap:6px;margin-top:8px}
+  .flex input,.flex select{margin-top:0}
+  .flex button{width:auto;margin-top:0;white-space:nowrap}
+  .pill-btn{font-size:10px;padding:3px 6px;margin:0;width:auto;background:#3b1d1d;color:#f87171;border-radius:5px}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>INANNA • 11 cbW POWERHOUSE AUDIT</h1>
+    <div class="sub">100% Read-Only • Everything Stays in Coinbase Wallet • Zero Hidden Tokens</div>
+    <select id="cbwSlot" onchange="loadSlot()"></select>
+    <input id="cbwLabel" placeholder="Mission / Role Label (e.g. Cleanup & Quarantine)">
+    <input id="cbwAddr" placeholder="Public 0x... Coinbase Wallet Address">
+    <button onclick="saveAndScan()">SAVE SLOT & RUN FULL POWERHOUSE SCAN</button>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b>Full Auto-Discovery Engine (Optional Key)</b>
+      <span class="badge gold" id="apiStatus">Zero-Key Mode</span>
+    </div>
+    <div class="sub" style="margin-top:6px">Add a free Alchemy API Key to auto-discover 100% of known & unknown tokens across Ethereum, Base, Optimism, Arbitrum & Polygon—or run without a key below.</div>
+    <div class="flex">
+      <input id="alchemyKey" type="password" placeholder="Optional: Paste free Alchemy API Key">
+      <button class="sec" onclick="saveApiKey()">SAVE KEY</button>
+    </div>
+  </div>
+
+  <div class="card" id="scanCard" style="display:none">
+    <div style="font-weight:700;margin-bottom:4px" id="scanTitle">Live Multi-Chain Readout</div>
+    <div class="sub" id="scanAddr"></div>
+    <div id="chainRows"></div>
+
+    <div id="autoBox" style="display:none">
+      <div style="font-weight:700;margin:14px 0 4px;font-size:13px;color:#34d399">Auto-Discovered Wallet Tokens (All Contracts)</div>
+      <div id="autoRows"></div>
+    </div>
+
+    <div style="font-weight:700;margin:14px 0 4px;font-size:13px;color:#fbbf24">Core & Custom Tracked Tokens (Zero-Key)</div>
+    <div id="tokenRows"></div>
+
+    <div style="font-weight:700;margin:14px 0 4px;font-size:12px;color:#9ca3af">+ Check & Save Any Token Contract (Zero-Key)</div>
+    <div class="flex">
+      <select id="customChain" style="width:38%">
+        <option value="Ethereum">Ethereum</option>
+        <option value="Base">Base</option>
+        <option value="Optimism">Optimism</option>
+        <option value="Arbitrum One">Arbitrum One</option>
+        <option value="Polygon">Polygon</option>
+        <option value="Sonic">Sonic</option>
+      </select>
+      <input id="customContract" placeholder="Paste 0x... Token Contract">
+      <button onclick="addCustomToken()">SCAN</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b>Quarantine & Maturity Watch (View-Only)</b>
+      <span class="badge warn" id="qCount">1 Flagged</span>
+    </div>
+    <div class="sub" style="margin-top:6px">Unverified/shady tokens stay untouched here to mature—never sign, approve, or swap.</div>
+    <div id="qList"></div>
+    <div class="flex">
+      <input id="qInput" placeholder="Flag token (e.g. cbW-11 • Token Name)">
+      <button onclick="addQuarantine()">+ LOG</button>
+    </div>
+  </div>
+
+<script>
+const RPCS = [
+  {name:"Ethereum", urls:["https://ethereum-rpc.publicnode.com","https://cloudflare-eth.com"], sym:"ETH", alch:"eth-mainnet"},
+  {name:"Base", urls:["https://base-rpc.publicnode.com","https://mainnet.base.org"], sym:"ETH", alch:"base-mainnet"},
+  {name:"Optimism", urls:["https://optimism-rpc.publicnode.com","https://mainnet.optimism.io"], sym:"ETH", alch:"opt-mainnet"},
+  {name:"Arbitrum One", urls:["https://arbitrum-one-rpc.publicnode.com","https://arb1.arbitrum.io/rpc"], sym:"ETH", alch:"arb-mainnet"},
+  {name:"Polygon", urls:["https://polygon-bor-rpc.publicnode.com","https://polygon-rpc.com"], sym:"POL", alch:"polygon-mainnet"},
+  {name:"Sonic", urls:["https://rpc.soniclabs.com","https://sonic-rpc.publicnode.com"], sym:"S", alch:null}
+];
+
+const DEFAULT_TOKENS = [
+  {sym:"STRK", chain:"Ethereum", contract:"0xca14007eff0db1f8135f4c25b34de49ab0d42766", dec:18},
+  {sym:"SATS (Flagged)", chain:"Ethereum", contract:"0x6c22910c6f75f828b305e57c6a54855d8adeabf8", dec:18},
+  {sym:"WETH", chain:"Base", contract:"0x4200000000000000000000000000000000000006", dec:18},
+  {sym:"USDC", chain:"Base", contract:"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", dec:6},
+  {sym:"cbDOGE", chain:"Base", contract:"0xcbD06E5A2B0C65597161de254AA074E489dEb510", dec:8},
+  {sym:"OP", chain:"Optimism", contract:"0x4200000000000000000000000000000000000042", dec:18},
+  {sym:"USDC", chain:"Optimism", contract:"0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", dec:6},
+  {sym:"ARB", chain:"Arbitrum One", contract:"0x912CE59144191C1204E64559FE8253a0e49E6548", dec:18}
+];
+
+const store = JSON.parse(localStorage.getItem("inanna_cbw_v2") || "{}");
+if (!store["cbW-11"]) store["cbW-11"] = {label:"Cleanup & Quarantine Audit", addr:"0xeb765e4a84f54bb0f8ddfbd9ce2e53167334c16d"};
+
+const customTokens = JSON.parse(localStorage.getItem("inanna_custom_tk") || "[]");
+const qItems = JSON.parse(localStorage.getItem("inanna_cbw_q") || '["cbW-11 • 1,047.92 SATS (0x6c22...abf8)"]');
+
+const savedKey = localStorage.getItem("inanna_alchemy_key") || "";
+if (savedKey) {
+  document.getElementById("alchemyKey").value = savedKey;
+  document.getElementById("apiStatus").innerText = "Auto-Discovery Active";
+  document.getElementById("apiStatus").className = "badge";
+}
+
+function saveApiKey() {
+  const k = document.getElementById("alchemyKey").value.trim();
+  localStorage.setItem("inanna_alchemy_key", k);
+  const st = document.getElementById("apiStatus");
+  if (k) { st.innerText = "Auto-Discovery Active"; st.className = "badge"; }
+  else { st.innerText = "Zero-Key Mode"; st.className = "badge gold"; }
+  if (document.getElementById("scanCard").style.display === "block") saveAndScan();
+}
+
+function renderQuarantine() {
+  document.getElementById("qCount").innerText = qItems.length + " Flagged";
+  document.getElementById("qList").innerHTML = qItems.map(item =>
+    `<div class="row"><span><b>${item}</b></span><span class="badge warn">WATCH ONLY</span></div>`
+  ).join("");
+}
+
+function addQuarantine(text) {
+  const val = text || document.getElementById("qInput").value.trim();
+  if (!val) return;
+  if (!qItems.includes(val)) {
+    qItems.push(val);
+    localStorage.setItem("inanna_cbw_q", JSON.stringify(qItems));
+  }
+  if (!text) document.getElementById("qInput").value = "";
+  renderQuarantine();
+}
+
+const sel = document.getElementById("cbwSlot");
+for (let i = 1; i <= 11; i++) {
+  const k = "cbW-" + String(i).padStart(2,"0");
+  const opt = document.createElement("option");
+  opt.value = k; opt.text = k + (store[k]?.label ? " — " + store[k].label : "");
+  sel.appendChild(opt);
+}
+sel.value = "cbW-11";
+loadSlot();
+renderQuarantine();
+
+function loadSlot() {
+  const k = sel.value;
+  document.getElementById("cbwLabel").value = store[k]?.label || "";
+  document.getElementById("cbwAddr").value = store[k]?.addr || "";
+}
+
+async function rpcCall(urls, payload) {
+  for (const url of urls) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(url, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(payload),
+        signal:ctrl.signal
+      });
+      clearTimeout(t);
+      const data = await res.json();
+      if (data && data.result !== undefined) return data.result;
+    } catch {}
+  }
+  return null;
+}
+
+function decodeString(hex) {
+  if (!hex || hex === "0x") return "";
+  try {
+    const clean = hex.slice(2);
+    if (clean.length >= 128) {
+      const len = parseInt(clean.slice(64, 128), 16);
+      const strHex = clean.slice(128, 128 + len * 2);
+      let out = "";
+      for (let i = 0; i < strHex.length; i += 2) out += String.fromCharCode(parseInt(strHex.slice(i, i + 2), 16));
+      return out.replace(/\0/g, "").trim();
+    }
+    let out = "";
+    for (let i = 0; i < clean.length; i += 2) {
+      const code = parseInt(clean.slice(i, i + 2), 16);
+      if (code > 31 && code < 127) out += String.fromCharCode(code);
+    }
+    return out.trim();
+  } catch { return ""; }
+}
+
+async function addCustomToken() {
+  const chain = document.getElementById("customChain").value;
+  const contract = document.getElementById("customContract").value.trim();
+  if (!contract.startsWith("0x") || contract.length !== 42) return alert("Enter a valid 42-char 0x token contract");
+  const r = RPCS.find(x => x.name === chain);
+  const symHex = await rpcCall(r.urls, {jsonrpc:"2.0", id:1, method:"eth_call", params:[{to:contract, data:"0x95d89b41"},"latest"]});
+  const decHex = await rpcCall(r.urls, {jsonrpc:"2.0", id:2, method:"eth_call", params:[{to:contract, data:"0x313ce567"},"latest"]});
+  const sym = decodeString(symHex) || ("TOKEN_" + contract.slice(2,6));
+  const dec = decHex && decHex !== "0x" ? parseInt(decHex, 16) : 18;
+  customTokens.push({sym, chain, contract, dec});
+  localStorage.setItem("inanna_custom_tk", JSON.stringify(customTokens));
+  document.getElementById("customContract").value = "";
+  saveAndScan();
+}
+
+async function runAutoDiscovery(addr, slotKey) {
+  const key = localStorage.getItem("inanna_alchemy_key") || "";
+  const box = document.getElementById("autoBox");
+  const rows = document.getElementById("autoRows");
+  if (!key) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  rows.innerHTML = "<div class='sub'>Running full token auto-discovery across 5 networks...</div>";
+  let html = "";
+  for (const r of RPCS) {
+    if (!r.alch) continue;
+    const ep = `https://${r.alch}.g.alchemy.com/v2/${key}`;
+    try {
+      const res = await fetch(ep, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({jsonrpc:"2.0", id:1, method:"alchemy_getTokenBalances", params:[addr, "erc20"]})
+      });
+      const data = await res.json();
+      const nonZero = (data.result?.tokenBalances || []).filter(t => t.tokenBalance && BigInt(t.tokenBalance) > 0n);
+      for (const tk of nonZero) {
+        const metaRes = await fetch(ep, {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({jsonrpc:"2.0", id:2, method:"alchemy_getTokenMetadata", params:[tk.contractAddress]})
+        });
+        const metaData = await metaRes.json();
+        const m = metaData.result || {};
+        const sym = m.symbol || "UNKNOWN";
+        const dec = m.decimals ?? 18;
+        const val = (Number(BigInt(tk.tokenBalance)) / Math.pow(10, dec)).toFixed(4);
+        const flagStr = `${slotKey} • ${val} ${sym} (${tk.contractAddress.slice(0,6)}...${tk.contractAddress.slice(-4)})`;
+        html += `<div class="row"><span><b>${sym}</b> <span style="color:#9ca3af;font-size:11px">(${r.name})</span></span><div style="display:flex;align-items:center;gap:6px"><span class="badge">${val}</span><button class="pill-btn" onclick="addQuarantine('${flagStr}')">FLAG</button></div></div>`;
+      }
+    } catch {}
+  }
+  rows.innerHTML = html || "<div class='sub'>No additional non-zero ERC-20 tokens returned (check API key or network permissions).</div>";
+}
+
+async function saveAndScan() {
+  const k = sel.value;
+  const label = document.getElementById("cbwLabel").value.trim();
+  const addr = document.getElementById("cbwAddr").value.trim();
+  if (!addr.startsWith("0x") || addr.length !== 42) return alert("Enter a valid 42-character 0x address");
+  store[k] = {label, addr};
+  localStorage.setItem("inanna_cbw_v2", JSON.stringify(store));
+  sel.options[sel.selectedIndex].text = k + (label ? " — " + label : "");
+
+  const card = document.getElementById("scanCard");
+  const rows = document.getElementById("chainRows");
+  const tRows = document.getElementById("tokenRows");
+  card.style.display = "block";
+  document.getElementById("scanTitle").innerText = k + (label ? " (" + label + ")" : "") + " — Powerhouse Scan";
+  document.getElementById("scanAddr").innerText = addr;
+  rows.innerHTML = "<div class='sub'>Scanning 6 networks in read-only mode...</div>";
+  tRows.innerHTML = "<div class='sub'>Reading core & custom ERC-20 contracts...</div>";
+
+  let html = "";
+  const rpcMap = {};
+  for (const r of RPCS) {
+    rpcMap[r.name] = r.urls;
+    const res = await rpcCall(r.urls, {jsonrpc:"2.0", id:1, method:"eth_getBalance", params:[addr,"latest"]});
+    if (res !== null) {
+      const bal = (parseInt(res || "0x0", 16) / 1e18).toFixed(6);
+      html += `<div class="row"><span><b>${r.name}</b></span><span class="badge">${bal} ${r.sym}</span></div>`;
+    } else {
+      html += `<div class="row"><span><b>${r.name}</b></span><span class="badge warn">RPC Busy</span></div>`;
+    }
+  }
+  rows.innerHTML = html;
+
+  runAutoDiscovery(addr, k);
+
+  let tHtml = "";
+  const allTokens = [...DEFAULT_TOKENS, ...customTokens];
+  const padAddr = "0x70a08231" + addr.slice(2).toLowerCase().padStart(64, "0");
+  for (const tk of allTokens) {
+    const res = await rpcCall(rpcMap[tk.chain], {jsonrpc:"2.0", id:2, method:"eth_call", params:[{to:tk.contract, data:padAddr},"latest"]});
+    if (res && res !== "0x") {
+      const val = (Number(BigInt(res)) / Math.pow(10, tk.dec)).toFixed(4);
+      const isFlagged = tk.sym.includes("Flagged");
+      tHtml += `<div class="row"><span><b>${tk.sym}</b> <span style="color:#9ca3af;font-size:11px">(${tk.chain})</span></span><span class="badge ${isFlagged ? 'warn' : ''}">${val}</span></div>`;
+    } else {
+      tHtml += `<div class="row"><span><b>${tk.sym}</b> <span style="color:#9ca3af;font-size:11px">(${tk.chain})</span></span><span class="badge">0.0000</span></div>`;
+    }
+  }
+  tRows.innerHTML = tHtml;
+}
+</script>
+</body>
+</html>
